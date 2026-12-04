@@ -10,16 +10,18 @@ import (
 	"time"
 )
 
-// radiosJSON is Wavelog's radio list for a club with two rigs, the IC-7300 the fresher one.
+// radiosJSON is Wavelog's radio list for a club with two rigs, the IC-7300 the fresher
+// one. The FT-950's frequency is text and the IC-7300's a number: Wavelog sends both.
 const radiosJSON = `{"data":[` +
-	`{"id":3,"radio":"FT-950","frequency":7074000,"frequency_rx":null,"mode":"CW","mode_rx":null,"power":null,"prop_mode":null,"sat_name":null,"updated_at":"2026-06-16 17:00:00"},` +
+	`{"id":3,"radio":"FT-950","frequency":"7074000","frequency_rx":null,"mode":"CW","mode_rx":null,"power":null,"prop_mode":null,"sat_name":null,"updated_at":"2026-06-16 17:00:00"},` +
 	`{"id":4,"radio":"IC-7300","frequency":14205500,"frequency_rx":null,"mode":"SSB","mode_rx":null,"power":100,"prop_mode":null,"sat_name":null,"updated_at":"2026-06-16 17:06:00"}]}`
 
 const setOnAir = `POST /on-air {"frequency":"14.2055","mode":"SSB"}`
 
-// qsoJSON is Wavelog's answer when asked for the newest QSO, a contact from started to ended.
+// qsoJSON is Wavelog's answer when asked for the newest QSO, a contact from started to
+// ended, with the frequency as text the way the live API sends it.
 func qsoJSON(started, ended string) string {
-	return fmt.Sprintf(`{"data":[{"id":4886,"call":"DL1ABC","freq":14205500,"mode":"SSB","submode":null,"qso_date":%q,"qso_date_off":%q}]}`, started, ended)
+	return fmt.Sprintf(`{"data":[{"id":4886,"call":"DL1ABC","freq":"14205500","mode":"SSB","submode":"LSB","qso_date":%q,"qso_date_off":%q}]}`, started, ended)
 }
 
 // at is a moment d after the IC-7300 last reported its state.

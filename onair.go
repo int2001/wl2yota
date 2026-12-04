@@ -120,5 +120,5 @@ func newestRadio(radios []radio) (radio, time.Time, error) {
 	return newest, seen, nil
 }
 
-// mhz formats a frequency in Hz the way YOTA expects it, e.g. 14205500 as 14.2055.
-func mhz(hz int64) string { return strconv.FormatFloat(float64(hz)/1e6, 'f', -1, 64) }
+// mhz formats a frequency the way YOTA expects it, e.g. 14205500 Hz as 14.2055.
+func mhz(f hz) string { return strconv.FormatFloat(float64(f)/1e6, 'f', -1, 64) }

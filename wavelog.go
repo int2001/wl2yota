@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -65,7 +66,7 @@ func (w api) newestQSO(ctx context.Context, stationID string) (qso, error) {
 // mode and when that state was last reported, in UTC. What Wavelog does not know is empty.
 type radio struct {
 	Radio     string `json:"radio"`
-	Frequency int64  `json:"frequency"`
+	Frequency hz     `json:"frequency"`
 	Mode      string `json:"mode"`
 	UpdatedAt string `json:"updated_at"`
 }
@@ -79,10 +80,37 @@ func (w api) radios(ctx context.Context) ([]radio, error) {
 	return out.Data, nil
 }
 
+// hz is a frequency in Hz. Wavelog documents it as a number, but at least the QSO
+// endpoint sends it as text, so both are read.
+type hz int64
+
+// UnmarshalJSON reads a number or numeric text; anything else is an error.
+func (f *hz) UnmarshalJSON(data []byte) error {
+	var value any
+	if err := json.Unmarshal(data, &value); err != nil {
+		return err
+	}
+	switch v := value.(type) {
+	case float64:
+		*f = hz(v)
+	case nil:
+		*f = 0
+	case string:
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return fmt.Errorf("frequency %q is not a whole number of Hz", v)
+		}
+		*f = hz(n)
+	default:
+		return fmt.Errorf("frequency %s is neither a number nor numeric text", data)
+	}
+	return nil
+}
+
 // qso is what the on-air state needs to know about the newest logged contact.
 type qso struct {
 	Call      string `json:"call"`
-	Frequency int64  `json:"freq"` // TX frequency in Hz
+	Frequency hz     `json:"freq"` // TX frequency in Hz
 	Mode      string `json:"mode"`
 	Submode   string `json:"submode"`
 	StartedAt string `json:"qso_date"`     // UTC
