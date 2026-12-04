@@ -1,0 +1,26 @@
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - run: |
+          for arch in amd64 386; do
+            CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -o "wl2yota-linux-$arch" .
+          done
+      - run: gh release create "$TAG" wl2yota-linux-* --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
