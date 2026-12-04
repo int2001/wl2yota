@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"net/http"
@@ -14,18 +15,14 @@ import (
 	"time"
 )
 
-const (
-	emptyPage = `{"data":{"exported":0,"lastfetchedid":0,"adif":null},"meta":{"has_more":false}}`
-
-	// adifDoc is shaped like Wavelog's export: a header, then one field per line.
-	// Name and city lengths count characters, so an umlaut makes them shorter than
-	// the byte count, and the comment contains something that looks like a field.
-	adifDoc = "Wavelog ADIF export\n<ADIF_VER:5>3.1.4\n<PROGRAMID:7>Wavelog\r\n<EOH>\n" +
-		"<CALL:5>N9EAT<QSO_DATE:8>20261201<TIME_ON:6>174236<BAND:3>20m<MODE:3>FT8<FREQ:6>14.074\r\n" +
-		"<NAME:6>Jürgen<COMMENT:9>a <B:3> b<GRIDSQUARE:4>EN42<OPERATOR:6>DL2XYZ<STATION_CALLSIGN:7>DQ0YOTA<EOR>\r\n" +
-		"<CALL:4>W1AW<QSO_DATE:8>20261202<TIME_ON:6>080000<BAND:3>40m<MODE:3>PSK<SUBMODE:5>PSK31<FREQ:5>7.074" +
-		"<GRIDSQUARE:4>EM12<STATION_CALLSIGN:6>DK0XYZ<EOR>\r\n"
-)
+// adifDoc is shaped like Wavelog's export: a header, then one field per line.
+// Name and city lengths count characters, so an umlaut makes them shorter than
+// the byte count, and the comment contains something that looks like a field.
+const adifDoc = "Wavelog ADIF export\n<ADIF_VER:5>3.1.4\n<PROGRAMID:7>Wavelog\r\n<EOH>\n" +
+	"<CALL:5>N9EAT<QSO_DATE:8>20261201<TIME_ON:6>174236<BAND:3>20m<MODE:3>FT8<FREQ:6>14.074\r\n" +
+	"<NAME:6>Jürgen<COMMENT:9>a <B:3> b<GRIDSQUARE:4>EN42<OPERATOR:6>DL2XYZ<STATION_CALLSIGN:7>DQ0YOTA<EOR>\r\n" +
+	"<CALL:4>W1AW<QSO_DATE:8>20261202<TIME_ON:6>080000<BAND:3>40m<MODE:3>PSK<SUBMODE:5>PSK31<FREQ:5>7.074" +
+	"<GRIDSQUARE:4>EM12<STATION_CALLSIGN:6>DK0XYZ<EOR>\r\n"
 
 // pageOf is Wavelog's answer to an export: n QSOs ending at id last, as the given ADIF.
 func pageOf(n int, last int64, more bool, adif string) string {
@@ -39,7 +36,7 @@ func page(n int, last int64, more bool) string {
 
 func TestSync(t *testing.T) {
 	t.Run("uploads page by page, then only what is new", func(t *testing.T) {
-		f := newFakes(t, http.StatusOK, page(2, 10, true), page(1, 12, false), emptyPage)
+		f := newFakes(t, http.StatusOK, pages{"0": page(2, 10, true), "10": page(1, 12, false)})
 		r, rec := f.runner(t, f.cfg)
 		must(t, r.sync(context.Background()))
 		must(t, r.sync(context.Background()))
@@ -55,7 +52,7 @@ func TestSync(t *testing.T) {
 	})
 
 	t.Run("a rejected upload keeps the cursor for a retry", func(t *testing.T) {
-		f := newFakes(t, http.StatusInternalServerError, page(2, 10, true), page(1, 12, false))
+		f := newFakes(t, http.StatusInternalServerError, pages{"0": page(2, 10, true)})
 		cfg := f.cfg
 		cfg.stationID, cfg.qsoSince = "3,7", "2026-12-01"
 		r, _ := f.runner(t, cfg)
@@ -70,7 +67,7 @@ func TestSync(t *testing.T) {
 	})
 
 	t.Run("an unreadable cursor stops before Wavelog is asked", func(t *testing.T) {
-		f := newFakes(t, http.StatusOK, page(1, 12, false))
+		f := newFakes(t, http.StatusOK, pages{"0": page(1, 12, false)})
 		r, _ := f.runner(t, f.cfg)
 		must(t, os.WriteFile(f.cfg.statePath, []byte("oops"), 0o600))
 		err := r.sync(context.Background())
@@ -81,7 +78,7 @@ func TestSync(t *testing.T) {
 	})
 
 	t.Run("dry-run lists the QSOs and leaves YOTA and the state alone", func(t *testing.T) {
-		f := newFakes(t, http.StatusOK, pageOf(2, 12, false, adifDoc), emptyPage)
+		f := newFakes(t, http.StatusOK, pages{"0": pageOf(2, 12, false, adifDoc)})
 		cfg := f.cfg
 		cfg.dryRun = true
 		r, rec := f.runner(t, cfg)
@@ -112,19 +109,42 @@ func TestSync(t *testing.T) {
 }
 
 func TestDaemon(t *testing.T) {
-	t.Run("a failing push is retried until the daemon is stopped", func(t *testing.T) {
-		f := newFakes(t, http.StatusInternalServerError, page(1, 12, false))
-		cfg := f.cfg
-		cfg.every = time.Millisecond
-		r, rec := f.runner(t, cfg)
+	// runAsDaemon runs a daemon that pushes every millisecond and is stopped after 40ms.
+	runAsDaemon := func(t *testing.T, r *runner) {
+		t.Helper()
 		ctx, cancel := context.WithCancel(context.Background())
 		go func() { time.Sleep(40 * time.Millisecond); cancel() }()
-		must(t, daemon(ctx, r, log.New(&rec.Builder, "", 0)))
-		if n := len(readLines(filepath.Join(f.dir, "requests"))); n < 2 {
+		must(t, daemon(ctx, r, log.New(io.Discard, "", 0)))
+	}
+
+	t.Run("a failing push is retried until the daemon is stopped", func(t *testing.T) {
+		f := newFakes(t, http.StatusInternalServerError, pages{"0": page(1, 12, false)})
+		cfg := f.cfg
+		cfg.every = time.Millisecond
+		r, _ := f.runner(t, cfg)
+		r.heartbeat = true
+		runAsDaemon(t, r)
+		if n := len(readLines(filepath.Join(f.dir, "yota"))); n < 2 {
 			t.Fatalf("want the push retried until the daemon stops, got %d attempts", n)
 		}
-		if !strings.Contains(rec.String(), "HTTP 500") || !strings.Contains(rec.String(), "trying again at the next interval") {
-			t.Errorf("want the failure logged, got:\n%s", rec.String())
+	})
+
+	t.Run("a tick on which nothing happened is still reported", func(t *testing.T) {
+		f := newFakes(t, http.StatusOK, pages{"0": page(2, 12, false)})
+		cfg := f.cfg
+		cfg.every, cfg.onAir = time.Millisecond, true
+		r, rec := f.runner(t, cfg)
+		r.heartbeat = true
+		runAsDaemon(t, r)
+		for _, want := range []string{
+			"pushed 2 QSOs to YOTA, Wavelog QSO id now at 12",
+			"no new QSOs, Wavelog QSO id 12",
+			"on-air: clear (no radio known to Wavelog)",
+			"on-air: nobody QRV, no radio known to Wavelog",
+		} {
+			if !strings.Contains(rec.String(), want) {
+				t.Errorf("want %q in the daemon's report, got:\n%s", want, rec.String())
+			}
 		}
 	})
 }

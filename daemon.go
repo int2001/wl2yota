@@ -32,6 +32,7 @@ func daemon(ctx context.Context, r *runner, logger *log.Logger) error {
 		ticker := time.NewTicker(onAirEvery)
 		defer ticker.Stop()
 		onAirs = ticker.C
+		logger.Printf("refreshing on-air every %s", onAirEvery)
 	}
 	attempt(ctx, logger, r.sync)
 	for {

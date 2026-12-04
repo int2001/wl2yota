@@ -1,5 +1,5 @@
 // Command wl2yota pushes newly logged Wavelog QSOs to a YOTA event station and can
-// publish the club's newest radio as on-air (QRV).
+// publish the station's newest radio as on-air (QRV).
 //
 // Run it once, by hand or from cron, or keep it running with -every. Settings come
 // from flags or the same-named environment variables; -h lists them. The id of the
@@ -16,17 +16,20 @@ import (
 	"net/url"
 	"os"
 	"os/signal"
+	"regexp"
 	"strings"
 	"syscall"
 	"time"
 )
 
-const yotaBaseURL = "https://events.ham-yota.com/api/stations/dq0yota"
+// stationSlug is a YOTA station as it appears in the API URL, for example dq0yota.
+var stationSlug = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 // config is everything a run needs.
 type config struct {
 	wavelogURL, wavelogToken string
 	yotaBase, yotaToken      string
+	yotaStation              string // the station's slug in the YOTA API
 	stationID, qsoSince      string // optional filters, applied by Wavelog
 	statePath                string
 	every                    time.Duration // > 0: keep running and push every interval
@@ -71,7 +74,7 @@ func cli(args []string, stdout io.Writer) error {
 	}
 	if cfg.every > 0 {
 		logger := log.New(os.Stderr, "", log.LstdFlags)
-		r.report = logger.Printf
+		r.report, r.heartbeat = logger.Printf, true
 		return daemon(ctx, r, logger)
 	}
 	r.report = func(format string, args ...any) { fmt.Fprintf(stdout, format+"\n", args...) }
@@ -85,6 +88,7 @@ func parseFlags(args []string) (config, error) {
 	fs.StringVar(&c.wavelogURL, "wavelog-url", os.Getenv("WAVELOG_URL"), "Wavelog base URL, e.g. https://log.example.com (env WAVELOG_URL)")
 	fs.StringVar(&c.wavelogToken, "wavelog-token", os.Getenv("WAVELOG_TOKEN"), "Wavelog API v2 token, wl2_... with scope qso:read, plus radio:read for -on-air (env WAVELOG_TOKEN)")
 	fs.StringVar(&c.yotaToken, "yota-token", os.Getenv("YOTA_TOKEN"), "YOTA API token (env YOTA_TOKEN)")
+	fs.StringVar(&c.yotaStation, "yota-station", envOr("YOTA_STATION", "dq0yota"), "your YOTA station, the slug at the end of its API URL (env YOTA_STATION)")
 	fs.StringVar(&c.stationID, "station-id", os.Getenv("STATION_ID"), "comma-separated Wavelog station location ids, empty means all (env STATION_ID)")
 	fs.StringVar(&c.qsoSince, "qso-since", "", "only QSOs logged on or after this date, YYYY-MM-DD")
 	fs.StringVar(&c.statePath, "state", "", "file that holds the id of the newest pushed QSO (default: wl2yota/last_id in your user config dir)")
@@ -93,7 +97,7 @@ func parseFlags(args []string) (config, error) {
 	fs.BoolVar(&c.onAir, "on-air", false, "also publish the newest radio as on-air while its state is younger than 5m")
 	fs.Parse(args) // exits by itself on a bad flag or -h
 
-	c.wavelogURL, c.yotaBase = strings.TrimRight(c.wavelogURL, "/"), yotaBaseURL
+	c.wavelogURL, c.yotaBase = strings.TrimRight(c.wavelogURL, "/"), yotaBaseURL(c.yotaStation)
 	if c.statePath == "" {
 		path, err := defaultStatePath()
 		if err != nil {
@@ -130,8 +134,19 @@ func (c config) validate() error {
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
 		return fmt.Errorf("--wavelog-url %q is not an absolute http(s) URL such as https://log.example.com", c.wavelogURL)
 	}
+	if !stationSlug.MatchString(c.yotaStation) {
+		return fmt.Errorf("--yota-station %q is not a station slug such as dq0yota; it is the last part of your station's YOTA API URL", c.yotaStation)
+	}
 	if c.every != 0 && c.every < time.Minute {
 		return fmt.Errorf("--every %s is too short; use at least 1m so the APIs are not hammered", c.every)
 	}
 	return nil
+}
+
+// envOr returns the environment variable, or fallback when it is empty or unset.
+func envOr(key, fallback string) string {
+	if value := os.Getenv(key); value != "" {
+		return value
+	}
+	return fallback
 }

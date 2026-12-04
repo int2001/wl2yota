@@ -23,7 +23,7 @@ func TestOnAir(t *testing.T) {
 	// club starts a runner whose Wavelog knows the two rigs, with -on-air on.
 	club := func(t *testing.T, code int, configure func(*config)) (*runner, *recorder, *fakes) {
 		t.Helper()
-		f := newFakes(t, code)
+		f := newFakes(t, code, nil)
 		must(t, os.WriteFile(filepath.Join(f.dir, "radios.json"), []byte(radiosJSON), 0o600))
 		cfg := f.cfg
 		cfg.onAir = true
@@ -43,6 +43,19 @@ func TestOnAir(t *testing.T) {
 		assertReport(t, rec,
 			"on-air: set 14.2055 MHz SSB (radio IC-7300 updated 20s ago)",
 			"on-air: clear (radio IC-7300 updated 6m0s ago)")
+	})
+
+	t.Run("a daemon also reports the ticks on which nothing changed", func(t *testing.T) {
+		r, rec, _ := club(t, http.StatusOK, nil)
+		r.heartbeat = true
+		for _, age := range []time.Duration{20 * time.Second, 40 * time.Second, 6 * time.Minute, 7 * time.Minute} {
+			must(t, r.updateOnAir(context.Background(), at(age)))
+		}
+		assertReport(t, rec,
+			"on-air: set 14.2055 MHz SSB (radio IC-7300 updated 20s ago)",
+			"on-air: still QRV, 14.2055 MHz SSB (radio IC-7300 updated 40s ago)",
+			"on-air: clear (radio IC-7300 updated 6m0s ago)",
+			"on-air: nobody QRV, radio IC-7300 updated 7m0s ago")
 	})
 
 	t.Run("a start while already QRT still withdraws, once", func(t *testing.T) {
@@ -77,7 +90,7 @@ func TestOnAir(t *testing.T) {
 	})
 
 	t.Run("no radio at all clears the on-air state", func(t *testing.T) {
-		f := newFakes(t, http.StatusOK) // no radios.json: Wavelog knows no rig
+		f := newFakes(t, http.StatusOK, nil) // no radios.json: Wavelog knows no rig
 		cfg := f.cfg
 		cfg.onAir = true
 		r, rec := f.runner(t, cfg)

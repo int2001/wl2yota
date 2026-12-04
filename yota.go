@@ -11,9 +11,14 @@ import (
 )
 
 const (
+	yotaAPI = "https://events.ham-yota.com/api/stations"
+
 	uploadPath = "/adif/upload"
 	onAirPath  = "/on-air"
 )
+
+// yotaBaseURL is the API root of one YOTA station; the upload and on-air endpoints hang off it.
+func yotaBaseURL(station string) string { return yotaAPI + "/" + station }
 
 // uploadADIF posts an ADIF document to YOTA as the multipart file field "file".
 func (y api) uploadADIF(ctx context.Context, adif, filename string) error {
@@ -39,7 +44,7 @@ type onAir struct {
 	Mode      string `json:"mode"`
 }
 
-// setOnAir publishes state as the club being on air.
+// setOnAir publishes state as the station being on air.
 func (y api) setOnAir(ctx context.Context, state onAir) error {
 	body, err := json.Marshal(state)
 	if err != nil {

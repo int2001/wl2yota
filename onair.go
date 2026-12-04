@@ -55,10 +55,6 @@ func (r *runner) updateOnAir(ctx context.Context, now time.Time) error {
 		want = onAir{mhz(newest.Frequency), newest.Mode}
 	}
 	on := want != onAir{}
-	if r.qrv.settled && r.qrv.onAir == on && (!on || r.qrv.shown == want) {
-		return nil // YOTA already shows exactly this
-	}
-
 	state := "no radio known to Wavelog"
 	if !seen.IsZero() {
 		state = fmt.Sprintf("radio %s updated %s ago", newest.Radio, now.Sub(seen).Round(time.Second))
@@ -66,6 +62,15 @@ func (r *runner) updateOnAir(ctx context.Context, now time.Time) error {
 			state = "newest radio " + newest.Radio + " sent no mode"
 		}
 	}
+	if r.qrv.settled && r.qrv.onAir == on && (!on || r.qrv.shown == want) {
+		if on {
+			r.idle("on-air: still QRV, %s MHz %s (%s)", r.qrv.shown.Frequency, r.qrv.shown.Mode, state)
+		} else {
+			r.idle("on-air: nobody QRV, %s", state)
+		}
+		return nil // YOTA already shows exactly this
+	}
+
 	what := "clear (" + state + ")"
 	if on {
 		what = fmt.Sprintf("set %s MHz %s (%s)", want.Frequency, want.Mode, state)

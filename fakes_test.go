@@ -12,17 +12,23 @@ import (
 	"testing"
 )
 
-// fakes is a Wavelog and a YOTA stand-in. Wavelog answers export requests with pages,
-// one per request, and serves the radios it finds in dir/radios.json. YOTA answers
-// every request with code. Both append what they receive to files in dir (requests,
-// radios, yota), so a test can read it back without sharing memory with the handler
-// goroutines.
+// emptyPage is Wavelog's export answer when there is nothing new.
+const emptyPage = `{"data":{"exported":0,"lastfetchedid":0,"adif":null},"meta":{"has_more":false}}`
+
+// pages is what the fake Wavelog answers to an export, by the since_id it was
+// asked for. Any other since_id gets an empty page.
+type pages map[string]string
+
+// fakes is a Wavelog and a YOTA stand-in. Wavelog answers exports from pages and
+// serves the radios it finds in dir/radios.json. YOTA answers every request with
+// code. Both append what they receive to files in dir (requests, radios, yota),
+// so a test can read it back without sharing memory with the handler goroutines.
 type fakes struct {
 	cfg config // points at the fakes, with a state file in dir
 	dir string
 }
 
-func newFakes(t *testing.T, code int, pages ...string) *fakes {
+func newFakes(t *testing.T, code int, exports pages) *fakes {
 	dir := t.TempDir()
 	log := func(name, line string) {
 		f, err := os.OpenFile(filepath.Join(dir, name), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
@@ -42,13 +48,13 @@ func newFakes(t *testing.T, code int, pages ...string) *fakes {
 		}
 		switch r.URL.Path {
 		case adifExport:
-			n := len(readLines(filepath.Join(dir, "requests")))
+			since := r.URL.Query().Get("since_id")
 			log("requests", r.URL.RawQuery)
-			if n >= len(pages) {
-				http.Error(w, "asked for more pages than exist", http.StatusInternalServerError)
-				return
+			answer, known := exports[since]
+			if !known {
+				answer = emptyPage
 			}
-			fmt.Fprint(w, pages[n])
+			fmt.Fprint(w, answer)
 		case radioList:
 			log("radios", "listed")
 			radios, _ := os.ReadFile(filepath.Join(dir, "radios.json"))

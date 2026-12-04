@@ -13,6 +13,7 @@ type runner struct {
 	cur           *cursor
 	qrv           qrvMemory
 	report        func(format string, args ...any) // gets one line per call
+	heartbeat     bool                             // also report a tick on which nothing happened
 }
 
 // sync uploads every QSO above the cursor to YOTA, one page at a time, and moves
@@ -57,7 +58,16 @@ func (r *runner) sync(ctx context.Context) error {
 		r.report("dry-run: %d QSOs up to Wavelog QSO id %d would be pushed; nothing was sent to YOTA", pushed, since)
 	case pushed > 0:
 		r.report("pushed %d QSOs to YOTA, Wavelog QSO id now at %d", pushed, since)
+	default:
+		r.idle("no new QSOs, Wavelog QSO id %d", since)
 	}
-	// Otherwise silent: there was nothing to do, and cron mails every line of output.
 	return nil
+}
+
+// idle reports a tick on which nothing happened. Only a daemon hears it: it would
+// otherwise look dead. A single run stays silent, so that cron has nothing to mail.
+func (r *runner) idle(format string, args ...any) {
+	if r.heartbeat {
+		r.report(format, args...)
+	}
 }
