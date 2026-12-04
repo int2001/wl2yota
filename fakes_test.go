@@ -19,10 +19,11 @@ const emptyPage = `{"data":{"exported":0,"lastfetchedid":0,"adif":null},"meta":{
 // asked for. Any other since_id gets an empty page.
 type pages map[string]string
 
-// fakes is a Wavelog and a YOTA stand-in. Wavelog answers exports from pages and
-// serves the radios it finds in dir/radios.json. YOTA answers every request with
-// code. Both append what they receive to files in dir (requests, radios, yota),
-// so a test can read it back without sharing memory with the handler goroutines.
+// fakes is a Wavelog and a YOTA stand-in. Wavelog answers exports from pages, and
+// serves the radios it finds in dir/radios.json and the newest QSO in dir/qso.json.
+// YOTA answers every request with code. Both append what they receive to files in
+// dir (requests, radios, yota), so a test can read it back without sharing memory
+// with the handler goroutines.
 type fakes struct {
 	cfg config // points at the fakes, with a state file in dir
 	dir string
@@ -47,21 +48,20 @@ func newFakes(t *testing.T, code int, exports pages) *fakes {
 			return
 		}
 		switch r.URL.Path {
-		case adifExport:
-			since := r.URL.Query().Get("since_id")
+		case qsoPath:
 			log("requests", r.URL.RawQuery)
-			answer, known := exports[since]
+			if r.URL.Query().Get("format") != "adif" { // the on-air fallback asks for the newest QSO
+				w.Write(fileOr(dir, "qso.json", `{"data":[]}`))
+				return
+			}
+			answer, known := exports[r.URL.Query().Get("since_id")]
 			if !known {
 				answer = emptyPage
 			}
 			fmt.Fprint(w, answer)
 		case radioList:
 			log("radios", "listed")
-			radios, _ := os.ReadFile(filepath.Join(dir, "radios.json"))
-			if radios == nil {
-				radios = []byte(`{"data":[]}`)
-			}
-			w.Write(radios)
+			w.Write(fileOr(dir, "radios.json", `{"data":[]}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -143,6 +143,15 @@ func assertReport(t *testing.T, rec *recorder, want ...string) {
 	if got := splitLines(rec.String()); !slices.Equal(got, want) {
 		t.Errorf("reported:\n got %q\nwant %q", got, want)
 	}
+}
+
+// fileOr is a canned answer kept in dir, or the fallback when the test wrote none.
+func fileOr(dir, name, fallback string) []byte {
+	data, err := os.ReadFile(filepath.Join(dir, name))
+	if err != nil {
+		return []byte(fallback)
+	}
+	return data
 }
 
 // splitLines returns the lines of a text in which every line ends with a newline.

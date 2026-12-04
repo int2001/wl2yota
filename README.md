@@ -78,7 +78,7 @@ prints the same from the binary.
 | `-state` | | File that holds the id of the newest pushed QSO. Default: `wl2yota/last_id` in your user config dir. |
 | `-every` | | Keep running and push every interval, e.g. `15m`. Minimum `1m`. |
 | `-dry-run` | | Print what would be sent to YOTA. Sends nothing, writes no state file. |
-| `-on-air` | | Also publish the newest radio as on-air while its state is younger than 5 minutes. |
+| `-on-air` | | Also publish the station as on-air while the newest radio state, or the newest QSO, is younger than 5 minutes. |
 
 Neither the state file nor any output contains a token.
 
@@ -109,9 +109,10 @@ minute. Every tick says what it found, so you can see that it is alive:
 2026/12/04 15:52:40 pushing every 15m0s
 2026/12/04 15:52:40 refreshing on-air every 1m0s
 2026/12/04 15:52:40 no new QSOs, Wavelog QSO id 4886
-2026/12/04 15:52:40 on-air: clear (radio WLGate updated 7m56s ago)
-2026/12/04 15:53:40 on-air: nobody QRV, radio WLGate updated 8m56s ago
+2026/12/04 15:52:40 on-air: clear (radio WLGate updated 7m56s ago, last QSO with DL1ABC 2h5m0s ago)
 2026/12/04 15:54:40 no new QSOs, Wavelog QSO id 4886
+2026/12/04 15:54:40 on-air: set 14.2055 MHz SSB (last QSO with OE3XY 1m20s ago)
+2026/12/04 15:55:40 on-air: still QRV, 14.2055 MHz SSB (last QSO with OE3XY 2m20s ago)
 ```
 
 Everything goes to stderr, with timestamps. A step that fails is logged and tried
@@ -158,8 +159,11 @@ list is what the next real run would push. It needs no YOTA token.
 
 - Wavelog's radio list is read every minute; in a single run, once. The radio with
   the newest state speaks for the station.
-- Is that state younger than 5 minutes, YOTA is told the frequency and mode. Is it
-  older, the entry is withdrawn.
+- Is that state younger than 5 minutes, YOTA is told the radio's frequency and mode.
+- Is it older, or has no mode, the newest QSO is used instead, as long as it ended
+  no more than 5 minutes ago. A station that logs normally is QRV without CAT.
+  With `-station-id`, only those locations count.
+- Is neither fresh, the entry is withdrawn.
 - YOTA is only called when something would change. After a start while the station
   is already off the air, the entry is withdrawn once.
 - Only the newest radio is published. For satellites the TX frequency is used,
@@ -185,7 +189,7 @@ list is what the next real run would push. It needs no YOTA token.
 | `the state file ... does not contain a QSO id` | The file is damaged. | Fix it, or delete it to push the whole log. |
 | `... the cursor stays at N and the next run tries again` | YOTA refused a page. | The message quotes YOTA's answer. |
 | A daemon line ends with `trying again at the next interval` | A step failed and is retried later. | Nothing, unless it keeps happening. |
-| Station not shown as on-air | Radio state older than 5 minutes, or no mode. | Check Wavelog's radio page and the CAT client. |
+| Station not shown as on-air | Radio state and newest QSO are both older than 5 minutes, or carry no mode. | Check Wavelog's radio page and the CAT client, or simply log. |
 
 ## Not handled
 

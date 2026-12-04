@@ -139,8 +139,8 @@ func TestDaemon(t *testing.T) {
 		for _, want := range []string{
 			"pushed 2 QSOs to YOTA, Wavelog QSO id now at 12",
 			"no new QSOs, Wavelog QSO id 12",
-			"on-air: clear (no radio known to Wavelog)",
-			"on-air: nobody QRV, no radio known to Wavelog",
+			"on-air: clear (no radio known to Wavelog, no QSO in the log)",
+			"on-air: nobody QRV, no radio known to Wavelog, no QSO in the log",
 		} {
 			if !strings.Contains(rec.String(), want) {
 				t.Errorf("want %q in the daemon's report, got:\n%s", want, rec.String())

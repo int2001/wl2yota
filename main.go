@@ -94,7 +94,7 @@ func parseFlags(args []string) (config, error) {
 	fs.StringVar(&c.statePath, "state", "", "file that holds the id of the newest pushed QSO (default: wl2yota/last_id in your user config dir)")
 	fs.DurationVar(&c.every, "every", 0, "keep running and push every interval, e.g. 15m")
 	fs.BoolVar(&c.dryRun, "dry-run", false, "print what would be sent to YOTA instead of sending it; writes no state file")
-	fs.BoolVar(&c.onAir, "on-air", false, "also publish the newest radio as on-air while its state is younger than 5m")
+	fs.BoolVar(&c.onAir, "on-air", false, "also publish the station as on-air while the newest radio state, or the newest QSO, is younger than 5m")
 	fs.Parse(args) // exits by itself on a bad flag or -h
 
 	c.wavelogURL, c.yotaBase = strings.TrimRight(c.wavelogURL, "/"), yotaBaseURL(c.yotaStation)

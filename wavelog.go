@@ -5,11 +5,12 @@ import (
 	"fmt"
 	"net/url"
 	"strconv"
+	"time"
 )
 
 const (
-	adifExport = "/index.php/api/v2/qso"
-	radioList  = "/index.php/api/v2/radio"
+	qsoPath   = "/index.php/api/v2/qso"
+	radioList = "/index.php/api/v2/radio"
 )
 
 // adifPage is one page of Wavelog's ADIF export: the QSOs above the requested id, ordered by id.
@@ -36,11 +37,28 @@ func (w api) fetchADIF(ctx context.Context, sinceID int64, stationID, qsoSince s
 			HasMore bool `json:"has_more"`
 		}
 	}
-	if err := w.getJSON(ctx, adifExport, query, &out); err != nil {
+	if err := w.getJSON(ctx, qsoPath, query, &out); err != nil {
 		return adifPage{}, fmt.Errorf("fetching the Wavelog QSOs newer than id %d: %w", sinceID, err)
 	}
 	out.Data.HasMore = out.Meta.HasMore
 	return out.Data, nil
+}
+
+// newestQSO returns the most recently logged QSO, narrowed to stationID when given,
+// or a zero QSO when the log holds none.
+func (w api) newestQSO(ctx context.Context, stationID string) (qso, error) {
+	query := url.Values{"limit": {"1"}}
+	if stationID != "" {
+		query.Set("station_id", stationID)
+	}
+	var out struct{ Data []qso }
+	if err := w.getJSON(ctx, qsoPath, query, &out); err != nil {
+		return qso{}, fmt.Errorf("fetching the newest QSO from Wavelog: %w", err)
+	}
+	if len(out.Data) == 0 {
+		return qso{}, nil
+	}
+	return out.Data[0], nil
 }
 
 // radio is one rig Wavelog holds the CAT state of: its name, TX frequency in Hz,
@@ -59,4 +77,34 @@ func (w api) radios(ctx context.Context) ([]radio, error) {
 		return nil, fmt.Errorf("fetching the radio states from Wavelog: %w", err)
 	}
 	return out.Data, nil
+}
+
+// qso is what the on-air state needs to know about the newest logged contact.
+type qso struct {
+	Call      string `json:"call"`
+	Frequency int64  `json:"freq"` // TX frequency in Hz
+	Mode      string `json:"mode"`
+	Submode   string `json:"submode"`
+	StartedAt string `json:"qso_date"`     // UTC
+	EndedAt   string `json:"qso_date_off"` // UTC
+}
+
+// lastHeard is when the QSO ended, or started when no end is known; zero when neither reads.
+// A long ragchew that began a while ago is still a station that is on air.
+func (q qso) lastHeard() time.Time {
+	var latest time.Time
+	for _, stamp := range []string{q.StartedAt, q.EndedAt} {
+		if at, err := time.ParseInLocation(time.DateTime, stamp, time.UTC); err == nil && at.After(latest) {
+			latest = at
+		}
+	}
+	return latest
+}
+
+// mode is the QSO's mode, or its submode when Wavelog filed it only there.
+func (q qso) mode() string {
+	if q.Mode != "" {
+		return q.Mode
+	}
+	return q.Submode
 }
