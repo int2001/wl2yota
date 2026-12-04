@@ -203,3 +203,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o wl2yota-linux-amd64 .
 
 Pushing a tag that starts with `v` runs the tests and attaches
 `wl2yota-linux-amd64` and `wl2yota-linux-386` to a GitHub Release.
+
+## License
+
+MIT, see [LICENSE](LICENSE).
